@@ -16,6 +16,12 @@ class BaseScrapper(ABC):
     async def __aenter__(self):
         browser_config = BrowserConfig(
             headless=True,  # Recommended setting for server environments
+            # crawl4ai defaults this to "chromium", which resolves to the full
+            # browser build. Since Playwright 1.49 `headless=True` no longer
+            # implies the headless shell, so the full build has to be installed
+            # for that channel even though nothing ever draws a window. Asking
+            # for the shell by name lets the image ship only that binary.
+            chrome_channel="chromium-headless-shell",
             verbose=False   # <-- This disables the [INIT] logs
         )
         self.run_config = CrawlerRunConfig(
