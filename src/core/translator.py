@@ -120,11 +120,15 @@ class GoogleTranslator:
         """Report what the endpoint actually delivered, so silent gaps surface."""
         logger.info(f"translator stats: {self.stats}")
 
+    def _translated_text(self, text: str, target_lang: str) -> str:
+        """One translation, through the shared retry path."""
+        return self._parse(self._request(text, target_lang))
+
     def _translate_chunk(self, chunk, target_lang):
         """Translate one chunk, falling back to one-by-one only when that can help."""
         texts = [text for _, text in chunk]
         try:
-            translations = self._request("\n".join(texts), target_lang).split("\n")
+            translations = self._translated_text("\n".join(texts), target_lang).split("\n")
         except RateLimitError:
             # Splitting a throttled batch into N single requests multiplies the
             # load on an endpoint that is already refusing us and deepens the
@@ -162,7 +166,7 @@ class GoogleTranslator:
         resolved = []
         for index, text in chunk:
             try:
-                translated = self._request(text, target_lang).strip()
+                translated = self._translated_text(text, target_lang).strip()
             except TranslationError as e:
                 logger.warning(f"Could not translate {text[:60]!r}: {e}")
                 self.stats["failed"] += 1
@@ -197,8 +201,16 @@ class GoogleTranslator:
         if chunk:
             yield chunk
 
-    def _request(self, text: str, target_lang: str) -> str:
-        """Send one translation request, retrying with a long backoff if blocked."""
+    def _request(self, text: str, target_lang: str) -> requests.Response:
+        """
+        Send one request, retrying with a long backoff if blocked.
+
+        Returns the response rather than the translation, because language
+        detection reads a different part of the same payload and has to come
+        through here too: when it issued its own bare request instead, a single
+        429 on detection failed the whole AskHub query while the translation
+        right behind it would have backed off and retried.
+        """
         if self.is_blocked:
             self.stats["skipped_while_blocked"] += 1
             raise RateLimitError(
@@ -223,7 +235,7 @@ class GoogleTranslator:
                     raise RateLimitError("HTTP 429")
                 response.raise_for_status()
 
-                return self._parse(response)
+                return response
 
             except (RateLimitError, requests.exceptions.RequestException) as e:
                 if attempt == self.MAX_RETRIES - 1:
@@ -297,26 +309,26 @@ class GoogleTranslator:
         return re.sub(r"\s+", " ", text).strip() if text else ""
 
     def detect_language(self, text: str) -> str:
-        """Detect the language of the given text."""
+        """
+        Detect the language of the given text.
+
+        Goes through `_request` like every other call: the endpoint answers
+        detection and translation from the same quota, so detection needs the
+        same throttle, backoff and cooldown. Issuing its own bare request meant
+        a 429 here surfaced as a plain network error and failed the caller
+        outright, even while translation was backing off and succeeding.
+        """
         if not text or not text.strip():
             raise TranslationError("Text cannot be empty for language detection")
 
-        params = {
-            "client": "gtx",
-            "sl": "auto",  # auto-detect source language
-            "tl": "en",  # target doesn't matter for detection
-            "dt": "t",
-            "q": text.strip(),
-        }
-
+        # The response carries the detected language whatever the target is,
+        # so detection is a translation request whose output is discarded.
+        response = self._request(text.strip(), target_lang="en")
         try:
-            response = self.session.get(self.BASE_URL, params=params, timeout=10)
-            response.raise_for_status()
-            data = response.json()
-            detected_lang = data[2]
-            return detected_lang
-
-        except requests.exceptions.RequestException as e:
-            raise TranslationError(f"Network error: {str(e)}")
-        except (KeyError, IndexError, ValueError) as e:
+            return response.json()[2]
+        except ValueError:
+            # Not JSON: an abuse interstitial rather than an answer, which is
+            # throttling and not a malformed language code.
+            raise RateLimitError("response was not JSON (likely throttled)")
+        except (KeyError, IndexError, TypeError) as e:
             raise TranslationError(f"Failed to parse response: {str(e)}")

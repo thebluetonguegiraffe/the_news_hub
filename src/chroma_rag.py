@@ -1,4 +1,5 @@
 from datetime import datetime, timedelta, timezone
+import logging
 import re
 from typing import Dict
 from dotenv import load_dotenv
@@ -12,9 +13,13 @@ from src.core.chroma_database import ChromaDatabase
 
 from config import chroma_configuration
 from src.constants import NUMERIC_TIME_PATTERNS, TIME_EXPRESSIONS
-from src.core.translator import GoogleTranslator
+from src.core.translator import GoogleTranslator, TranslationError
 from src.utils.llm import build_chat_model
 from src.utils.prompts import Prompts
+
+
+logger = logging.getLogger("chroma_rag")
+logger.setLevel(logging.INFO)
 
 
 class ChromaRAG:
@@ -83,9 +88,17 @@ class ChromaRAG:
         return {"answer": llm_response, "context": context}
 
     def run(self, input_question: str):
-        source_lang = self.translator.detect_language(input_question)
-        self.translator.source_lang = source_lang
-        translated_question = self.translator.translate(input_question, target_lang="en")
+        """
+        Answer a question, in the language it was asked where possible.
+
+        The translation endpoint is a free one with a per-IP quota that an
+        ingestion run can exhaust, and it used to take AskHub down with it: the
+        language detection on the first line raised and the caller got a 500,
+        with no answer at all. Translation is now best effort at every step. A
+        throttled endpoint costs the round trip through English, which the
+        retrieval and the model both tolerate, rather than the answer.
+        """
+        source_lang, translated_question = self._to_english(input_question)
 
         time_window_filter = self.get_query_time_window_filter(translated_question)
 
@@ -97,11 +110,50 @@ class ChromaRAG:
         } | RunnableLambda(self.run_llm_with_context)
 
         result = chain.invoke(translated_question)
-        self.translator.source_lang = "en"
-        translated_answer = self.translator.translate(result["answer"], target_lang=source_lang)
-        result["answer"] = translated_answer
+        result["answer"] = self._to_source_language(result["answer"], source_lang)
 
         return result
+
+    def _to_english(self, question: str) -> tuple:
+        """
+        The question in English, and the language to answer in.
+
+        Falls back to querying in the original language: the embedding model is
+        multilingual, so an untranslated question still retrieves, and the
+        prompt still gets asked. A degraded search beats a 500.
+        """
+        try:
+            source_lang = self.translator.detect_language(question)
+        except TranslationError as error:
+            logger.warning(f"Could not detect the question's language ({error}); assuming English")
+            return "en", question
+
+        if source_lang == "en":
+            return source_lang, question
+
+        self.translator.source_lang = source_lang
+        try:
+            return source_lang, self.translator.translate(question, target_lang="en")
+        except TranslationError as error:
+            logger.warning(f"Could not translate the question ({error}); querying as asked")
+            return source_lang, question
+
+    def _to_source_language(self, answer: str, source_lang: str) -> str:
+        """
+        The answer in the language the question was asked in, if it can be had.
+
+        An English answer to a Catalan question is a worse answer, but it is
+        still an answer, and the model is perfectly capable of being understood.
+        """
+        if source_lang == "en" or not answer:
+            return answer
+
+        self.translator.source_lang = "en"
+        try:
+            return self.translator.translate(answer, target_lang=source_lang)
+        except TranslationError as error:
+            logger.warning(f"Could not translate the answer ({error}); returning it in English")
+            return answer
 
 
 if __name__ == "__main__":
