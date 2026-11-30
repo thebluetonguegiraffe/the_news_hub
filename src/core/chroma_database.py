@@ -9,9 +9,10 @@ from src.models.chroma_models import ChromaDoc
 from src.utils.rate_limit import embeddings_limiter
 from config import chroma_configuration, embeddings_configuration
 
-# Stamped on every document as it is embedded. A provider migration reads it to
-# tell which vectors it has already rewritten, so an interrupted run resumes
-# instead of paying to re-embed the collection from the start.
+# Stamped on every document as it is embedded. A collection that does not record
+# which model produced its vectors is how a change of provider becomes invisible:
+# the numbers keep their shape and the queries keep returning rows, they just
+# stop meaning anything. One field per document makes that answerable by looking.
 EMBEDDING_MODEL_KEY = "embedding_model"
 
 # Characters per token, used only to size a batch before sending it. The real

@@ -41,21 +41,26 @@ than scattered through the code. Two of them are worth knowing about:
 
 ### Changing embedding model
 
-Vectors from two different models are not comparable, so the stored collection
-has to be rewritten whenever the embedding model changes, and search returns
-noise for whatever has not been rewritten yet:
+Vectors from two different models are not comparable: searching a collection
+that holds both returns noise, and nothing in the query path can detect it. So
+a change of embedding model means either re-embedding every stored document or
+starting a new collection, never mixing the two.
 
-```bash
-python scripts/one_off/migrate_embeddings_to_voyage.py --days 7   # recent first
-python scripts/one_off/migrate_embeddings_to_voyage.py            # the long tail
-```
+This project starts a new collection, named after the model, and leaves the
+previous one in place rather than deleting or rewriting it. The cost is the
+history: the new collection begins empty and the API serves only what has been
+ingested since, so the first runs have to be triggered by hand before there is
+anything to search. Re-running the ingestion DAGs for the buckets you want
+populates it.
 
-Each document is stamped with the model that produced its vector, so an
-interrupted run resumes instead of starting over.
+Every document is stamped with the model that embedded it, so which model a
+vector came from is answerable by looking at the document rather than inferred
+from the collection's name.
 
-The category threshold also has to be re-derived, because it is a property of
-the model's similarity scale and not of the taxonomy. Skipping this step leaves
-the classification silently assigning everything to `general`:
+The category threshold has to be re-derived in the same breath, because it is a
+property of the model's similarity scale and not of the taxonomy. Skipping this
+step leaves the classification silently assigning everything to `general`,
+which is what the 0.55 tuned for `mistral-embed` did under `voyage-4-lite`:
 
 ```bash
 python scripts/one_off/calibrate_category_threshold.py --date <bucket>

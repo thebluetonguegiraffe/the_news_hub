@@ -4,11 +4,14 @@ chroma_configuration = {
     # "host": "localhost",
     # "port": 8000,
     "database": "the_news_hub",
-    # The collection keeps the name it was created with. Voyage returns
-    # 1024-dimensional vectors, the same width mistral-embed did, so the
-    # existing collection accepts the re-embedded documents and nothing has to
-    # be copied across. See scripts/one_off/migrate_embeddings_to_voyage.py.
-    "collection_name": "news_2026_mistral"
+    # A new collection for the new embedding model. Vectors from two models are
+    # not comparable, so the documents embedded by mistral-embed could not have
+    # stayed alongside these ones: searching a mixture returns noise. They were
+    # not re-embedded either, which would have cost a few hours and bought back
+    # history nobody reads at four days old. The old collection is left in place
+    # under its own name, so nothing is destroyed and the data is still there if
+    # it is ever wanted.
+    "collection_name": "news_2026_voyage"
 }
 
 mongo_configuration = {
