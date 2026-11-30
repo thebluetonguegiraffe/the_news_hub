@@ -35,7 +35,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 COPY pyproject.toml uv.lock README.md ./
 RUN uv sync --frozen --no-install-project --no-dev
 
-RUN /the_news_hub/.venv/bin/playwright install chromium
+# Only the headless shell, not the full Chromium build: the scrapers never open
+# a window, and the full browser is roughly half the image. This pairs with the
+# chrome_channel the scraper asks for — installing the shell alone while the
+# crawler still requests the "chromium" channel fails at launch, not at build.
+RUN /the_news_hub/.venv/bin/playwright install --only-shell chromium
 
 # copy and install source code (install source code a package)
 COPY config.py .
