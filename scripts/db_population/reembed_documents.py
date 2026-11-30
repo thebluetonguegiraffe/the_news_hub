@@ -22,8 +22,7 @@ import logging
 from dotenv import load_dotenv
 
 from config import chroma_configuration
-from src.core.chroma_database import ChromaDatabase, CustomEmbedder
-from src.utils.rate_limit import call_with_retry
+from src.core.chroma_database import EMBEDDING_MODEL_KEY, ChromaDatabase, CustomEmbedder
 from scripts.db_population.backfill_topics import recent_buckets
 
 
@@ -38,9 +37,6 @@ logging.getLogger("chromadb").setLevel(logging.WARNING)
 logging.getLogger("httpx").setLevel(logging.WARNING)
 
 PAGE_SIZE = 300
-# The embedding endpoint takes a list per call; keep the batch modest so one
-# failure costs little and the payload stays well inside the request limit.
-EMBED_BATCH = 32
 
 
 def expected_text(metadata: dict) -> str:
@@ -87,7 +83,7 @@ def main() -> None:
 
     chroma_db = ChromaDatabase(collection_name=chroma_configuration["collection_name"])
     collection = chroma_db.collection
-    embedder = CustomEmbedder()
+    embedder = CustomEmbedder(input_type="document")
     buckets = recent_buckets(args.days)
     logger.info(f"scanning {len(buckets)} buckets over the last {args.days} days")
 
@@ -104,7 +100,7 @@ def main() -> None:
             if not wanted:
                 continue
             if (stored or "").strip() != wanted:
-                stale.append((doc_id, wanted))
+                stale.append((doc_id, wanted, metadata))
 
         if not stale:
             logger.info(f"{bucket}: {len(records)} documents, all up to date")
@@ -115,16 +111,14 @@ def main() -> None:
         if args.dry_run:
             continue
 
-        ids = [doc_id for doc_id, _ in stale]
-        texts = [text for _, text in stale]
-        vectors = []
-        for start in range(0, len(texts), EMBED_BATCH):
-            chunk = texts[start:start + EMBED_BATCH]
-            vectors.extend(
-                call_with_retry(
-                    lambda chunk=chunk: embedder(chunk), description="document embeddings"
-                )
-            )
+        ids = [doc_id for doc_id, _, _ in stale]
+        texts = [text for _, text, _ in stale]
+        # The embedder batches by token cost and paces itself on the embedding
+        # provider's limits, so the whole bucket goes in one call.
+        vectors = embedder(texts)
+        metadatas = [
+            {**metadata, EMBEDDING_MODEL_KEY: embedder.model} for _, _, metadata in stale
+        ]
 
         if len(vectors) != len(texts):
             logger.error(
@@ -132,13 +126,15 @@ def main() -> None:
             )
             continue
 
-        # Text and vector are written together: leaving one behind would make
-        # the stored document disagree with what is actually indexed.
+        # Text, vector and the model that produced it are written together:
+        # leaving one behind would make the stored document disagree with what
+        # is actually indexed.
         for start in range(0, len(ids), PAGE_SIZE):
             collection.update(
                 ids=ids[start:start + PAGE_SIZE],
                 documents=texts[start:start + PAGE_SIZE],
                 embeddings=vectors[start:start + PAGE_SIZE],
+                metadatas=metadatas[start:start + PAGE_SIZE],
             )
         grand_written += len(ids)
         logger.info(f"{bucket}: re-embedded {len(ids)} documents")

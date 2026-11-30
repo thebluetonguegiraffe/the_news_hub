@@ -1,5 +1,66 @@
 # Project Setup Guide
 
+## Model providers
+
+---
+
+The pipeline talks to two providers, both on their free tier, and each needs a
+key in the environment (and as an Airflow Variable of the same name, which the
+DAGs read):
+
+| Variable | Used by | Where to get it |
+| --- | --- | --- |
+| `VOYAGE_API_KEY` | every embedding: ingestion, enrichment and AskHub's query side | https://dashboard.voyageai.com/ |
+| `GEMINI_API_KEY` | trend labels, category descriptions, AskHub's answer | https://aistudio.google.com/apikey |
+
+Ingestion only embeds, so the two ingestion DAGs are given the Voyage key
+alone; enrichment is the one DAG that needs both.
+
+Before trusting a change of model or key, run the pre-flight. It lists the
+catalogue, labels a sample cluster under the real token budget and embeds a
+couple of texts, which is enough to catch a model name that no longer exists, a
+key that is not valid, and a reasoning budget that leaves no room for an answer:
+
+```bash
+python scripts/check_providers.py
+```
+
+Both free tiers throttle hard, and the limits are stated in `config.py` rather
+than scattered through the code. Two of them are worth knowing about:
+
+* A Voyage account with no payment method is capped at **3 requests and 10K
+  tokens per minute**. Adding a payment method raises that to 2000 RPM and 16M
+  TPM *without* making the first 200M tokens any less free; the only thing to
+  change afterwards is `requests_per_minute` and `tokens_per_minute` in
+  `embeddings_configuration`.
+* Gemini's free tier has a per-day cap as well as a per-minute one. The code
+  tells them apart: a per-minute throttle is retried, a spent daily quota stops
+  the run on the spot, since nothing clears it before midnight Pacific. The
+  categories are written before any model call, so a run cut short that way
+  still leaves every document categorised, only without trend labels.
+
+### Changing embedding model
+
+Vectors from two different models are not comparable, so the stored collection
+has to be rewritten whenever the embedding model changes, and search returns
+noise for whatever has not been rewritten yet:
+
+```bash
+python scripts/one_off/migrate_embeddings_to_voyage.py --days 7   # recent first
+python scripts/one_off/migrate_embeddings_to_voyage.py            # the long tail
+```
+
+Each document is stamped with the model that produced its vector, so an
+interrupted run resumes instead of starting over.
+
+The category threshold also has to be re-derived, because it is a property of
+the model's similarity scale and not of the taxonomy. Skipping this step leaves
+the classification silently assigning everything to `general`:
+
+```bash
+python scripts/one_off/calibrate_category_threshold.py --date <bucket>
+```
+
 ## Airflow Setup
 
 ---

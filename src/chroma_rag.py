@@ -1,20 +1,19 @@
 from datetime import datetime, timedelta, timezone
-import os
 import re
 from typing import Dict
 from dotenv import load_dotenv
 from langchain_core.runnables import RunnableLambda
 
-from langchain.chat_models import init_chat_model
 from langchain_core.prompts import ChatPromptTemplate
 from langchain_core.runnables import RunnablePassthrough
 from langchain_core.output_parsers import StrOutputParser
 
 from src.core.chroma_database import ChromaDatabase
 
-from config import chat_configuration, chroma_configuration
+from config import chroma_configuration
 from src.constants import NUMERIC_TIME_PATTERNS, TIME_EXPRESSIONS
 from src.core.translator import GoogleTranslator
+from src.utils.llm import build_chat_model
 from src.utils.prompts import Prompts
 
 
@@ -22,12 +21,7 @@ class ChromaRAG:
     TIME_WINDOW = (-4, 0)
 
     def __init__(self):
-        self.llm = init_chat_model(
-            model=chat_configuration["ask_hub"],
-            model_provider="openai",
-            api_key=os.getenv("MISTRAL_API_KEY"),
-            base_url="https://api.mistral.ai/v1",
-        )
+        self.llm = build_chat_model("ask_hub")
         self.chroma_db = ChromaDatabase(collection_name=chroma_configuration["collection_name"])
         self.translator = GoogleTranslator()
 

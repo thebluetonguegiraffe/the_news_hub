@@ -7,7 +7,10 @@ DOCKER_IMAGE_NAME = "ghcr.io/thebluetonguegiraffe/the_news_hub:latest"
 ENVIRONMENT = {
     "PYTHONPATH": "/the_news_hub",
     "CHROMA_DB_TOKEN": "{{ var.value.CHROMA_DB_TOKEN }}",
-    "MISTRAL_API_KEY": "{{ var.value.MISTRAL_API_KEY }}",
+    # Enrichment embeds the category prototypes and names the clusters, so it
+    # is the one DAG that needs both providers.
+    "VOYAGE_API_KEY": "{{ var.value.VOYAGE_API_KEY }}",
+    "GEMINI_API_KEY": "{{ var.value.GEMINI_API_KEY }}",
     "MONGO_URI_TOKEN": "{{ var.value.MONGO_URI_TOKEN }}",
 }
 
@@ -17,8 +20,11 @@ default_args = {
     "email": ["thebluetonguegiraffe@gmail.com"],
     "email_on_failure": True,
     "email_on_retry": False,
-    # The Mistral plan rate-limits aggressively. The code retries individual
-    # calls, and these task-level retries cover a longer outage on top of that.
+    # Both free tiers rate-limit aggressively. The code paces and retries
+    # individual calls, and these task-level retries cover a longer outage on
+    # top of that. A spent per-day chat quota is the exception: the code stops
+    # rather than retrying it, since the task would fail the same way until the
+    # quota resets at midnight Pacific.
     "retries": 2,
     "retry_delay": timedelta(minutes=15),
 }

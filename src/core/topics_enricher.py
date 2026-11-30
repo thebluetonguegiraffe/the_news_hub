@@ -16,21 +16,20 @@ every document categorised instead of empty.
 from collections import defaultdict
 from datetime import datetime
 import logging
-import os
 import re
 from typing import Dict, List, Optional, Tuple
 
 import numpy as np
 from sklearn.cluster import KMeans
 from sklearn.decomposition import PCA
-from langchain.chat_models import init_chat_model
 from langchain.prompts import ChatPromptTemplate
 
 from src.core.chroma_database import ChromaDatabase, CustomEmbedder
 from src.core.translator import GoogleTranslator
 from src.taxonomy import CATEGORY_LABELS, CATEGORY_NAMES, NEWS_CATEGORIES, UNCLASSIFIED_CATEGORY
-from src.utils.rate_limit import call_with_retry
-from config import chat_configuration, chroma_configuration, mongo_configuration
+from src.utils.llm import build_chat_model
+from src.utils.rate_limit import DailyQuotaExceeded, call_with_retry
+from config import chroma_configuration, mongo_configuration
 from src.core.mongo_client import CustomMongoClient
 from src.utils.prompts import Prompts
 
@@ -68,21 +67,34 @@ class TopicsEnricher:
     # cluster averaged 0.86, about 0.05 under the median.
     COHERENCE_MARGIN = 0.04
 
-    # A document whose best category is not clearly better than the runner-up is
-    # left as UNCLASSIFIED_CATEGORY rather than forced into a wrong bucket.
-    MIN_CATEGORY_SIMILARITY = 0.55
+    # A document whose best category scores below this is left as
+    # UNCLASSIFIED_CATEGORY rather than forced into a wrong bucket.
+    #
+    # The number is a property of the embedding model, not of the taxonomy, and
+    # does not survive a change of model: it was 0.55 for mistral-embed, where
+    # it kept a sensible share of the documents, and on voyage-4-lite the same
+    # 0.55 classified 5% of a real bucket and sent everything else to
+    # 'general'. The ranking was fine; only the scale moved. Re-derived from the
+    # measured distribution over a 150-document bucket (p5 0.291, p25 0.353,
+    # median 0.402, p95 0.536) with
+    # scripts/one_off/calibrate_category_threshold.py: 0.35 classifies 77% and
+    # sits just above the assignments that are visibly wrong on inspection.
+    # Re-run that script before changing embedding model again.
+    MIN_CATEGORY_SIMILARITY = 0.35
     # Reported in the logs to show how many documents sat between two
     # categories. Prototypes can be retuned when this stays high.
     CONFIDENT_MARGIN = 0.02
 
+    # A trend label is a handful of words and a category description one
+    # sentence, but the budget also has to cover whatever reasoning the model
+    # does before answering, which is charged to the same allowance. Measured at
+    # 0 reasoning tokens for a label on the configured model; the headroom is
+    # there so a model that does reason still has room left for the answer
+    # instead of returning an empty string.
+    MAX_OUTPUT_TOKENS = 512
+
     def __init__(self):
-        self.llm = init_chat_model(
-            model=chat_configuration["model"],
-            model_provider="openai",
-            api_key=os.getenv("MISTRAL_API_KEY"),
-            base_url="https://api.mistral.ai/v1",
-            max_tokens=40,
-        )
+        self.llm = build_chat_model("model", max_tokens=self.MAX_OUTPUT_TOKENS)
         self.chroma_db = ChromaDatabase(collection_name=chroma_configuration["collection_name"])
         self.prompts = Prompts()
         self.mongo = CustomMongoClient
@@ -145,10 +157,10 @@ class TopicsEnricher:
         """Embed the category prototypes once per process, L2-normalised."""
         if self._category_matrix is None:
             prototypes = [NEWS_CATEGORIES[label] for label in self._category_labels]
-            embedder = CustomEmbedder()
-            vectors = call_with_retry(
-                lambda: embedder(prototypes), description="category prototype embeddings"
-            )
+            # The embedder paces and retries its own calls, on the embedding
+            # provider's limits rather than the chat provider's.
+            embedder = CustomEmbedder(input_type="document")
+            vectors = embedder(prototypes)
             self._category_matrix = self._normalise(np.asarray(vectors, dtype=np.float32))
             logger.info(f"{len(self._category_labels)} category prototypes embedded")
         return self._category_matrix
@@ -246,7 +258,10 @@ class TopicsEnricher:
         # The caller passes the documents closest to the centroid first, so the
         # 12 the model sees describe the cluster's core rather than its edge.
         headlines = "\n".join(f"- {document}" for document in cluster_documents[:12])
-        prompt = ChatPromptTemplate.from_messages([("system", self.prompts.TREND_LABEL_TEMPLATE)])
+        # A user turn, not a system one: the provider maps a system message to
+        # its own instruction field, so a prompt made only of system messages
+        # arrives with no content at all and is rejected outright.
+        prompt = ChatPromptTemplate.from_messages([("human", self.prompts.TREND_LABEL_TEMPLATE)])
         chain = prompt | self.llm
 
         try:
@@ -254,6 +269,10 @@ class TopicsEnricher:
                 lambda: chain.invoke({"documents": headlines}),
                 description="trend label",
             )
+        except DailyQuotaExceeded:
+            # Not this cluster's failure but the run's: let the caller stop
+            # instead of spending the remaining clusters on a quota that is gone.
+            raise
         except Exception as error:  # noqa: BLE001 - a label is never worth failing the run
             logger.error(f"Could not label cluster: {error}")
             return None
@@ -358,7 +377,17 @@ class TopicsEnricher:
             positions = clusters[cluster_id]
             # Closest to the centroid first: those headlines define the story.
             ordered = sorted(positions, key=lambda position: -similarities[position])
-            trend = self.label_cluster([documents[position] for position in ordered])
+            try:
+                trend = self.label_cluster([documents[position] for position in ordered])
+            except DailyQuotaExceeded as error:
+                # Nothing clears a daily quota before tomorrow, so the clusters
+                # still unlabelled are abandoned rather than retried. The
+                # categories from step 1 are already written and stay.
+                logger.warning(
+                    f"stopping after {named} labels: {error}. "
+                    f"{len(selected) - named - failed} clusters left unlabelled"
+                )
+                break
             if not trend:
                 failed += 1
                 continue
@@ -517,9 +546,26 @@ class TopicsEnricher:
         for category in missing:
             try:
                 descriptions.append(self.get_topic_description(topic=category))
+            except DailyQuotaExceeded as error:
+                logger.warning(f"{error}. Describing the rest tomorrow.")
+                break
             except Exception as error:  # noqa: BLE001
                 logger.warning(f"No description for {category}: {error}")
                 descriptions.append("")
+
+        # A description is written once, with $setOnInsert, and never rewritten.
+        # Storing the empty string a failed call produced would therefore make
+        # the gap permanent, so those categories are left out and the next run
+        # picks them up again.
+        described = [
+            (category, description)
+            for category, description in zip(missing, descriptions)
+            if description
+        ]
+        if not described:
+            return {}
+        missing = [category for category, _ in described]
+        descriptions = [description for _, description in described]
 
         translated = {}
         for language in ("ca", "es"):
@@ -546,7 +592,7 @@ class TopicsEnricher:
     def get_topic_description(self, topic: str) -> str:
         logger.info(f"Generating description for category: {topic}")
         prompt = ChatPromptTemplate.from_messages(
-            [("system", self.prompts.TOPIC_DESCRIPTION_TEMPLATE)]
+            [("human", self.prompts.TOPIC_DESCRIPTION_TEMPLATE)]
         )
         chain = prompt | self.llm
         response = call_with_retry(
