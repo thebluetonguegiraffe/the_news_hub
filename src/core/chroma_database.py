@@ -2,40 +2,98 @@ import os
 from typing import Dict, List
 from dotenv import load_dotenv
 
-from openai import OpenAI
+import voyageai
 from chromadb import Documents, EmbeddingFunction, HttpClient, Embeddings, CloudClient
 
 from src.models.chroma_models import ChromaDoc
+from src.utils.rate_limit import embeddings_limiter
 from config import chroma_configuration, embeddings_configuration
+
+# Stamped on every document as it is embedded. A collection that does not record
+# which model produced its vectors is how a change of provider becomes invisible:
+# the numbers keep their shape and the queries keep returning rows, they just
+# stop meaning anything. One field per document makes that answerable by looking.
+EMBEDDING_MODEL_KEY = "embedding_model"
+
+# Characters per token, used only to size a batch before sending it. The real
+# count comes back in the response; this just has to be close enough to keep a
+# request inside the per-minute token allowance, so it errs on the small side.
+CHARS_PER_TOKEN = 3.5
+
+
+def estimate_tokens(text: str) -> int:
+    """A cheap upper-ish estimate of what a text will cost to embed."""
+    return max(1, int(len(text or "") / CHARS_PER_TOKEN))
+
+
+def batch_by_tokens(texts: List[str], max_tokens: int) -> List[List[str]]:
+    """
+    Split texts into batches no single one of which blows the token allowance.
+
+    A text that is over the allowance on its own still goes out alone: the
+    provider truncates it at the model's context length, which is the same
+    outcome as before and better than dropping the document.
+    """
+    batches: List[List[str]] = []
+    current: List[str] = []
+    current_tokens = 0
+    for text in texts:
+        tokens = estimate_tokens(text)
+        if current and current_tokens + tokens > max_tokens:
+            batches.append(current)
+            current, current_tokens = [], 0
+        current.append(text)
+        current_tokens += tokens
+    if current:
+        batches.append(current)
+    return batches
 
 
 class CustomEmbedder(EmbeddingFunction):
+    """
+    Embed text with Voyage.
 
-    def __init__(self):
-        """Initialize the OpenAI-compatible client against the Mistral API."""
-        self.open_ai_client = OpenAI(
-            base_url=embeddings_configuration["endpoint"], api_key=os.getenv("MISTRAL_API_KEY")
+    Voyage is asymmetric: it prefixes a document and a query differently, and a
+    query embedded as a document retrieves worse. `input_type` picks the side.
+    The default embeds documents, which is what the collection stores and what
+    the category prototypes are compared against; `ChromaDatabase` keeps a
+    second instance for the query side.
+    """
+
+    def __init__(self, input_type: str = "document"):
+        self.client = voyageai.Client(
+            api_key=os.getenv("VOYAGE_API_KEY"),
+            base_url=embeddings_configuration["endpoint"],
+            # Transient network failures only. A 429 is left to the limiter,
+            # which paces the next call instead of hammering the same one.
+            max_retries=2,
         )
         self.model = embeddings_configuration["model"]
+        self.dimensions = embeddings_configuration["dimensions"]
+        self.input_type = input_type
 
     def __call__(self, texts: Documents) -> Embeddings:
         if isinstance(texts, str):
             texts = [texts]
 
+        texts = list(texts)
         if not texts:
             return []
 
-        response = self.open_ai_client.embeddings.create(input=texts, model=self.model)
-
-        embeddings = []
-        for data in response.data:
-            emb = data.embedding
-            if hasattr(emb, "tolist"):
-                embeddings.append(emb.tolist())
-            elif isinstance(emb, list):
-                embeddings.append(emb)
-            else:
-                embeddings.append(list(emb))
+        embeddings: List[List[float]] = []
+        for batch in batch_by_tokens(texts, embeddings_configuration["max_batch_tokens"]):
+            tokens = sum(estimate_tokens(text) for text in batch)
+            response = embeddings_limiter.call(
+                lambda batch=batch: self.client.embed(
+                    batch,
+                    model=self.model,
+                    input_type=self.input_type,
+                    output_dimension=self.dimensions,
+                ),
+                description=f"{len(batch)} {self.input_type} embeddings",
+                tokens=tokens,
+            )
+            embeddings.extend(list(vector) for vector in response.embeddings)
         return embeddings
 
 
@@ -52,25 +110,33 @@ class ChromaDatabase:
                 api_key=os.getenv("CHROMA_DB_TOKEN"),
             )
 
+        self.embedder = CustomEmbedder(input_type="document")
+        # Queries are embedded on the query side of the model, so they cannot go
+        # through the collection's own embedding function.
+        self.query_embedder = CustomEmbedder(input_type="query")
         self.collection = self.client.get_or_create_collection(
-            name=collection_name, embedding_function=CustomEmbedder()
+            name=collection_name, embedding_function=self.embedder
         )
 
     def get_collection(self):
         return self.collection
 
+    def _stamped(self, metadata: Dict) -> Dict:
+        """Record which model produced the vector stored beside this metadata."""
+        return {**metadata, EMBEDDING_MODEL_KEY: self.embedder.model}
+
     def add_documents(self, documents: List[ChromaDoc]):
         self.collection.add(
             documents=[d.document for d in documents],
             ids=[str(d.id) for d in documents],
-            metadatas=[d.metadata.to_dict() for d in documents],
+            metadatas=[self._stamped(d.metadata.to_dict()) for d in documents],
         )
 
     def add_document(self, d: ChromaDoc):
         self.collection.add(
             documents=d.document,
             ids=str(d.id),
-            metadatas=d.metadata.to_dict(),
+            metadatas=self._stamped(d.metadata.to_dict()),
         )
 
     def update_documents(self, documents: Dict):
@@ -81,7 +147,9 @@ class ChromaDatabase:
 
     def search(self, query: str, top_k: int = 5, chroma_filter: Dict = None) -> List[Dict]:
         query_results = self.collection.query(
-            query_texts=[query],  # ChromaDB will embed this using CustomEmbedder
+            # Embedded here rather than passed as `query_texts`, so the query
+            # goes through the query side of the embedding model.
+            query_embeddings=self.query_embedder([query]),
             n_results=top_k,
             where=chroma_filter,
         )
