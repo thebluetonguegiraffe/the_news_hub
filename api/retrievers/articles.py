@@ -3,9 +3,9 @@ import random
 from typing import Dict, List
 
 from api.models.articles import ArticleResponse, ArticleSearchRequest
-from src.core.chroma_database import ChromaDatabase
+from src.core.vector_database import VectorDatabase
 
-from config import chroma_configuration
+from config import vector_configuration
 
 logger = logging.getLogger("articles_retriever")
 logger.setLevel(logging.INFO)
@@ -13,9 +13,9 @@ logger.setLevel(logging.INFO)
 
 class ArticlesRetriever:
     def __init__(self):
-        self.chroma_db = ChromaDatabase(collection_name=chroma_configuration["collection_name"])
+        self.vector_db = VectorDatabase(collection_name=vector_configuration["collection_name"])
 
-    def parse_chroma_results(self, results: Dict) -> List[Dict]:
+    def parse_results(self, results: Dict) -> List[Dict]:
         if not results or not results.get("ids"):
             return []
 
@@ -47,17 +47,17 @@ class ArticlesRetriever:
         all_parsed_results = []
 
         if not request.sources:
-            chroma_filter = {}
+            where_filter = {}
             if len(generic_conditions) > 1:
-                chroma_filter = {"$and": generic_conditions}
+                where_filter = {"$and": generic_conditions}
             elif len(generic_conditions) == 1:
-                chroma_filter = generic_conditions[0]
+                where_filter = generic_conditions[0]
 
-            results = self.chroma_db.search_with_filter(
-                chroma_filter=chroma_filter,
+            results = self.vector_db.search_with_filter(
+                where_filter=where_filter,
                 limit=request.limit,
             )
-            all_parsed_results = self.parse_chroma_results(results)
+            all_parsed_results = self.parse_results(results)
 
         # distributed search across specified sources
         else:
@@ -69,15 +69,15 @@ class ArticlesRetriever:
                 source_conditions.append({"source": source})
 
                 if len(source_conditions) > 1:
-                    chroma_filter = {"$and": source_conditions}
+                    where_filter = {"$and": source_conditions}
                 else:
-                    chroma_filter = source_conditions[0]
+                    where_filter = source_conditions[0]
 
-                results = self.chroma_db.search_with_filter(
-                    chroma_filter=chroma_filter,
+                results = self.vector_db.search_with_filter(
+                    where_filter=where_filter,
                     limit=limit_per_source,
                 )
-                source_results = self.parse_chroma_results(results)
+                source_results = self.parse_results(results)
                 all_parsed_results.extend(source_results)
 
         random.shuffle(all_parsed_results)

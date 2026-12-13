@@ -20,8 +20,8 @@ import logging
 
 from dotenv import load_dotenv
 
-from config import chroma_configuration, mongo_configuration
-from src.core.chroma_database import ChromaDatabase
+from config import vector_configuration, mongo_configuration
+from src.core.vector_database import VectorDatabase
 from src.core.mongo_client import CustomMongoClient
 from src.core.translator import GoogleTranslator
 from src.taxonomy import CATEGORY_LABELS, CATEGORY_NAMES, UNCLASSIFIED_CATEGORY
@@ -35,7 +35,7 @@ logging.basicConfig(
 )
 logger = logging.getLogger("backfill_translations")
 logger.setLevel(logging.INFO)
-logging.getLogger("chromadb").setLevel(logging.WARNING)
+logging.getLogger("qdrant_client").setLevel(logging.WARNING)
 logging.getLogger("httpx").setLevel(logging.WARNING)
 
 PAGE_SIZE = 300
@@ -60,24 +60,13 @@ def field_key(field: str, language: str) -> str:
     return field if language == "en" else f"{field}_{language}"
 
 
-def fetch_bucket(collection, date: str) -> list:
+def fetch_bucket(vector_db: VectorDatabase, date: str) -> list:
     """Every document in a bucket, paged around the per-request row cap."""
     records = []
-    offset = 0
-    while True:
-        batch = collection.get(
-            where={"ingestion_date": date},
-            include=["metadatas"],
-            limit=PAGE_SIZE,
-            offset=offset,
-        )
-        ids = batch.get("ids") or []
-        if not ids:
-            break
-        records.extend(zip(ids, batch["metadatas"]))
-        if len(ids) < PAGE_SIZE:
-            break
-        offset += PAGE_SIZE
+    for batch in vector_db.iterate_all(
+        where_filter={"ingestion_date": date}, include=["metadatas"]
+    ):
+        records.extend(zip(batch["ids"], batch["metadatas"]))
     return records
 
 
@@ -206,14 +195,13 @@ def main() -> None:
     if args.scope == "categories":
         return
 
-    chroma_db = ChromaDatabase(collection_name=chroma_configuration["collection_name"])
-    collection = chroma_db.collection
+    vector_db = VectorDatabase(collection_name=vector_configuration["collection_name"])
     buckets = recent_buckets(args.days)
     logger.info(f"scanning {len(buckets)} buckets over the last {args.days} days")
 
     grand_total = grand_written = 0
     for bucket in buckets:
-        records = fetch_bucket(collection, bucket)
+        records = fetch_bucket(vector_db, bucket)
         if not records:
             logger.info(f"{bucket}: no documents")
             continue
@@ -260,7 +248,7 @@ def main() -> None:
         doc_ids = list(updates)
         for start in range(0, len(doc_ids), PAGE_SIZE):
             page = doc_ids[start:start + PAGE_SIZE]
-            collection.update(ids=page, metadatas=[updates[i] for i in page])
+            vector_db.update_documents(ids=page, metadatas=[updates[i] for i in page])
         grand_written += sum(len(fields) for fields in updates.values())
         logger.info(f"{bucket}: wrote {len(updates)} documents")
 

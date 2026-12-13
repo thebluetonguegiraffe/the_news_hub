@@ -4,8 +4,8 @@ import logging
 
 from dotenv import load_dotenv
 
-from config import chroma_configuration
-from src.core.chroma_database import ChromaDatabase
+from config import vector_configuration
+from src.core.vector_database import VectorDatabase
 
 logging.basicConfig(
     level=logging.INFO,
@@ -14,7 +14,7 @@ logging.basicConfig(
 )
 logger = logging.getLogger("update_fields_script")
 logger.setLevel(logging.INFO)
-logging.getLogger("chromadb").setLevel(logging.WARNING)
+logging.getLogger("qdrant_client").setLevel(logging.WARNING)
 logging.getLogger("httpx").setLevel(logging.WARNING)
 
 
@@ -36,17 +36,17 @@ def parse_filter(value: str) -> dict:
                     )
 
             if len(conditions) > 1:
-                chroma_filter = {"$and": conditions}
+                where_filter = {"$and": conditions}
             else:
-                chroma_filter = conditions[0]
+                where_filter = conditions[0]
 
-            return chroma_filter
+            return where_filter
 
 
 if __name__ == "__main__":
 
     load_dotenv()
-    parser = argparse.ArgumentParser(description="Run script tp modify ChromaDB fields")
+    parser = argparse.ArgumentParser(description="Run script to modify vector DB fields")
     parser.add_argument(
         "--field",
         required=True,
@@ -85,10 +85,10 @@ if __name__ == "__main__":
     runnable = eval(args.runnable) if args.runnable else None
     field = args.new_field or args.field
 
-    chroma_db = ChromaDatabase(collection_name=chroma_configuration["collection_name"])
+    vector_db = VectorDatabase(collection_name=vector_configuration["collection_name"])
 
-    docs = chroma_db.search_with_filter(
-        include=["metadatas"], chroma_filter=filter_dict, limit=args.limit if args.limit else None
+    docs = vector_db.search_with_filter(
+        include=["metadatas"], where_filter=filter_dict, limit=args.limit if args.limit else None
     )
 
     n_docs = len(docs["metadatas"])
@@ -101,5 +101,5 @@ if __name__ == "__main__":
         logger.info(f"Updated {field} from {old_field_value} to {result}")
 
     if not args.dry_run:
-        chroma_db.update_documents(docs)
-        logger.info(f"{n_docs} updated in Chroma DB.")
+        vector_db.update_documents(ids=docs["ids"], metadatas=docs["metadatas"])
+        logger.info(f"{n_docs} updated in the vector database.")

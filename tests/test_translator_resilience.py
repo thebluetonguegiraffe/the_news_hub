@@ -14,7 +14,7 @@ from types import SimpleNamespace
 import pytest
 import requests
 
-from src.chroma_rag import ChromaRAG
+from src.vector_rag import VectorRAG
 from src.core.translator import GoogleTranslator, RateLimitError, TranslationError
 
 
@@ -82,15 +82,15 @@ class FakeTranslator:
 class TestAskHubDegrades:
     """
     A throttled endpoint should cost language fidelity, never the answer. These
-    call the methods against a stand-in translator: building a real ChromaRAG
-    would need Chroma and a model, neither of which this behaviour depends on.
+    call the methods against a stand-in translator: building a real VectorRAG
+    would need the vector DB and a model, neither of which this behaviour depends on.
     """
 
     def test_question_is_queried_as_asked_when_detection_fails(self):
         rag = SimpleNamespace(
             translator=FakeTranslator(detect=RateLimitError("HTTP 429"))
         )
-        lang, question = ChromaRAG._to_english(rag, "que ha pasado en españa?")
+        lang, question = VectorRAG._to_english(rag, "que ha pasado en españa?")
         assert question == "que ha pasado en españa?"
         assert lang == "en", "with no detection there is nothing to translate back to"
 
@@ -98,7 +98,7 @@ class TestAskHubDegrades:
         rag = SimpleNamespace(
             translator=FakeTranslator(detect="ca", translate=RateLimitError("HTTP 429"))
         )
-        lang, question = ChromaRAG._to_english(rag, "que ha passat avui?")
+        lang, question = VectorRAG._to_english(rag, "que ha passat avui?")
         assert question == "que ha passat avui?"
         assert lang == "ca", "the answer can still be translated back if that recovers"
 
@@ -106,27 +106,27 @@ class TestAskHubDegrades:
         rag = SimpleNamespace(
             translator=FakeTranslator(detect="en", translate=AssertionError("not called"))
         )
-        assert ChromaRAG._to_english(rag, "what happened today?") == (
+        assert VectorRAG._to_english(rag, "what happened today?") == (
             "en",
             "what happened today?",
         )
 
     def test_the_translated_question_is_used_when_everything_works(self):
         rag = SimpleNamespace(translator=FakeTranslator(detect="ca", translate="en"))
-        assert ChromaRAG._to_english(rag, "hola") == ("ca", "en:hola")
+        assert VectorRAG._to_english(rag, "hola") == ("ca", "en:hola")
 
     def test_answer_comes_back_in_english_when_translation_fails(self):
         rag = SimpleNamespace(
             translator=FakeTranslator(translate=RateLimitError("HTTP 429"))
         )
-        assert ChromaRAG._to_source_language(rag, "Prices rose.", "ca") == "Prices rose."
+        assert VectorRAG._to_source_language(rag, "Prices rose.", "ca") == "Prices rose."
 
     def test_answer_is_translated_when_it_can_be(self):
         rag = SimpleNamespace(translator=FakeTranslator(translate="ca"))
-        assert ChromaRAG._to_source_language(rag, "Prices rose.", "ca") == "ca:Prices rose."
+        assert VectorRAG._to_source_language(rag, "Prices rose.", "ca") == "ca:Prices rose."
 
     def test_an_english_answer_is_left_alone(self):
         rag = SimpleNamespace(
             translator=FakeTranslator(translate=AssertionError("not called"))
         )
-        assert ChromaRAG._to_source_language(rag, "Prices rose.", "en") == "Prices rose."
+        assert VectorRAG._to_source_language(rag, "Prices rose.", "en") == "Prices rose."

@@ -221,7 +221,7 @@ const TopicsChart = ({ rawData }: TopicsChartProps) => {
                             />
                             <Tooltip
                                 cursor={false}
-                                formatter={(value: number | undefined) => [value ?? 0, t("topics_chart.docs")]}
+                                formatter={(value) => [Number(value) || 0, t("topics_chart.docs")]}
                                 contentStyle={{
                                     borderRadius: '12px',
                                     border: 'none',

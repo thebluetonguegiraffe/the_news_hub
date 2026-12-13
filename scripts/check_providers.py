@@ -115,7 +115,7 @@ def check_gemini_label() -> bool:
 
 def check_voyage() -> bool:
     """Confirm the embedding model exists and returns the expected width."""
-    from src.core.chroma_database import CustomEmbedder
+    from src.core.vector_database import CustomEmbedder
 
     expected = embeddings_configuration["dimensions"]
     try:

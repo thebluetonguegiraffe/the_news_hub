@@ -6,7 +6,7 @@ from pydantic import BaseModel
 
 from api.retrievers.articles import ArticlesRetriever
 from api.security import verify_token
-from src.chroma_rag import ChromaRAG
+from src.vector_rag import VectorRAG
 
 
 router = APIRouter(prefix="/ask_hub", tags=["ask_hub"])
@@ -31,7 +31,7 @@ async def news_rs_by_question(
     retriever: ArticlesRetriever = Depends(get_articles_retriever),
     token_data: dict = Depends(verify_token)
 ):
-    rag = ChromaRAG()
+    rag = VectorRAG()
     response = rag.run(input_question=payload.question)
 
     results = defaultdict(list)
@@ -40,6 +40,6 @@ async def news_rs_by_question(
         results["documents"].append(context['document'])
         results["metadatas"].append(context['metadata'])
 
-    parsed_articles = retriever.parse_chroma_results(results)
+    parsed_articles = retriever.parse_results(results)
 
     return RAGResponse(summary=response["answer"], articles=parsed_articles)
