@@ -21,9 +21,9 @@ Key Functionalities:
 
 Once ingested, articles enter a machine learning pipeline where **PCA** reduces data complexity to highlight semantic meaning, allowing **K-Means** to efficiently  **segment the content into batch-specific 'Hot Topics'** . By clustering based on semantic similarity rather than keywords, the system automatically identifies the most relevant trends and organized themes within each batch
 
-This data is then distributed across a hybrid storage layer: **ChromaDB** acts as the vector engine, enabling high-dimensional embeddings storage (via **voyage-4-lite**) and semantic search, while **MongoDB** serves as the primary document store for structured metadata, housing the batch-specific topics along with their corresponding descriptions synthesized by **Gemini models**.
+This data is then distributed across a hybrid storage layer: **Qdrant** acts as the vector engine, enabling high-dimensional embeddings storage (via **voyage-4-lite**) and semantic search, while **MongoDB** serves as the primary document store for structured metadata, housing the batch-specific topics along with their corresponding descriptions synthesized by **Gemini models**.
 
-The system’s backbone is a  **FastAPI-based API** , fully **Dockerized** and deployed on a dedicated VPS, which serves the dual purpose of providing direct query endpoints and powering  **AskHub** . This intelligent query engine transforms static news into interactive intelligence through a multi-stage RAG pipeline: it performs a **semantic search** in **ChromaDB** to locate relevant data, executes **Top-K Retrieval** to filter out noise, and utilizes a **Gemini model** as a reasoning engine to synthesize a grounded, precise response
+The system’s backbone is a  **FastAPI-based API** , fully **Dockerized** and deployed on a dedicated VPS, which serves the dual purpose of providing direct query endpoints and powering  **AskHub** . This intelligent query engine transforms static news into interactive intelligence through a multi-stage RAG pipeline: it performs a **semantic search** in **Qdrant** to locate relevant data, executes **Top-K Retrieval** to filter out noise, and utilizes a **Gemini model** as a reasoning engine to synthesize a grounded, precise response
 
 The ecosystem is topped off by a modern, multi-language dashboard built with **Next.js** and  **TailwindCSS** , offering an intuitive interface for exploring global news.
 
@@ -42,7 +42,7 @@ The system maintains a real-time dataset by aggregating news from two distinct p
 * **Finlight.me API Integration:** We perform automated queries via the **Finlight.me API** to ingest structured feeds from high-authority international outlets like *The Washington Post* and *The Guardian* .
 * **Graph-Based Web Scraping:** To capture data from sources without official APIs (Diari Ara, La Vanguardia, El País, El Periódico), we utilize a custom scraping engine built on **LangGraph `StateGraph` pipelines** (homepage → articles → translate → insert nodes). By leveraging **Crawl4AI** and **Playwright** , the system can navigate JavaScript-heavy environments to extract precise metadata, including publication dates, articles topic or excerpts.
 
-All data is indexed in  **ChromaDB**, an open-source vector database. This transition from raw text to high-dimensional embeddings enables **semantic search**  and serves as the essential foundation for both **machine learning clustering** and **Retrieval-Augmented Generation (RAG)** pipelines
+All data is indexed in  **Qdrant**, an open-source vector database. This transition from raw text to high-dimensional embeddings enables **semantic search**  and serves as the essential foundation for both **machine learning clustering** and **Retrieval-Augmented Generation (RAG)** pipelines
 
 ### Ingestion Orchestration - Scheduled Workflows with Airflow DAGs
 
@@ -72,7 +72,7 @@ The second pillar of our backend is  **AskHub**, an intelligent query engine pow
 
 * **Language Detection & Translation:** The user's question is language-detected and translated to English (the corpus language), and the final answer is translated back — so AskHub works seamlessly in English, Spanish and Catalan.
 * **Time-Window Extraction:** Temporal expressions in the query ("today", "last week", "past 3 days"...) are parsed into a timestamp filter applied to the vector search, keeping results anchored to the period the user asked about.
-* **Semantic Search:** Rather than relying on simple keywords, the system converts the user’s query into a high-dimensional vector embedding (`voyage-4-lite`, on its query side). It then performs a similarity search within **ChromaDB**, scoped by the time-window filter, to locate the most relevant information based on mathematical proximity.
+* **Semantic Search:** Rather than relying on simple keywords, the system converts the user’s query into a high-dimensional vector embedding (`voyage-4-lite`, on its query side). It then performs a similarity search within **Qdrant**, scoped by the time-window filter, to locate the most relevant information based on mathematical proximity.
 * **Top-K Retrieval:** The system extracts the **Top-K** most relevant article segments. This filtering step ensures that the generative model receives only the most pertinent data, significantly reducing "hallucinations" and noise.
 * **Contextual Synthesis:** These retrieved documents are passed to a **Gemini LLM** alongside the translated query. The model acts as a reasoning engine, synthesizing the diverse data points into a concise, factual summary that directly addresses the user's request.
 
@@ -80,7 +80,7 @@ The second pillar of our backend is  **AskHub**, an intelligent query engine pow
 
 The **[News Hub API](https://the-news-hub-api.thebluetonguegiraffe.online/docs)** serves as the system's operational backbone, acting as the intelligent gateway between our data storage layers and the user dashboard. Built with  **FastAPI**, it provides a high-performance interface for both structured data retrieval and advanced querying. The API is organized into two primary functional areas:
 
-* **Database Access Endpoints:** Dedicated endpoints to retrieve structured articles and topics from **ChromaDB** and **MongoDB**. These include  **advanced filtering options**, allowing users to narrow down results by source, topic, publication date etc.
+* **Database Access Endpoints:** Dedicated endpoints to retrieve structured articles and topics from **Qdrant** and **MongoDB**. These include  **advanced filtering options**, allowing users to narrow down results by source, topic, publication date etc.
 * **AskHub:** Beyond simple data retrieval, the API exposes the **AskHub** endpoint. This triggers the full **RAG** pipeline.
 
 To ensure high availability and isolation, the API is **fully dockerized** and deployed within a standalone container on a **dedicated VPS** , making it independent from the airflow orchestration and frontend layers.

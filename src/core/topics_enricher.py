@@ -24,12 +24,12 @@ from sklearn.cluster import KMeans
 from sklearn.decomposition import PCA
 from langchain.prompts import ChatPromptTemplate
 
-from src.core.chroma_database import ChromaDatabase, CustomEmbedder
+from src.core.vector_database import VectorDatabase, CustomEmbedder
 from src.core.translator import GoogleTranslator
 from src.taxonomy import CATEGORY_LABELS, CATEGORY_NAMES, NEWS_CATEGORIES, UNCLASSIFIED_CATEGORY
 from src.utils.llm import build_chat_model
 from src.utils.rate_limit import DailyQuotaExceeded, call_with_retry
-from config import chroma_configuration, mongo_configuration
+from config import vector_configuration, mongo_configuration
 from src.core.mongo_client import CustomMongoClient
 from src.utils.prompts import Prompts
 
@@ -38,7 +38,8 @@ logger.setLevel(logging.INFO)
 
 
 class TopicsEnricher:
-    # Chroma Cloud rejects a get() asking for more than 300 rows.
+    # Matches the cursor page size of the vector database, so a bucket is read
+    # and written in the same-shaped pages end to end.
     PAGE_SIZE = 300
 
     # Clustering is only meaningful with a handful of documents per cluster.
@@ -95,7 +96,7 @@ class TopicsEnricher:
 
     def __init__(self):
         self.llm = build_chat_model("model", max_tokens=self.MAX_OUTPUT_TOKENS)
-        self.chroma_db = ChromaDatabase(collection_name=chroma_configuration["collection_name"])
+        self.vector_db = VectorDatabase(collection_name=vector_configuration["collection_name"])
         self.prompts = Prompts()
         self.mongo = CustomMongoClient
         self.translator = GoogleTranslator(source_lang="en")
@@ -112,42 +113,22 @@ class TopicsEnricher:
 
         Returns empty lists when there is nothing to do; an empty bucket is a
         normal outcome (the scrapers may not have reached it yet), not an error.
-        `include` narrows what Chroma sends back: the summary pass does not need
-        the embeddings, which are 1024 floats per document.
+        `include` narrows what the database sends back: the summary pass does
+        not need the embeddings, which are 1024 floats per document.
         """
         include = include or ["embeddings", "metadatas", "documents"]
         if overwrite:
-            chroma_filter = {"ingestion_date": date}
+            where_filter = {"ingestion_date": date}
         else:
-            chroma_filter = {"$and": [{"ingestion_date": date}, {"topic": ""}]}
+            where_filter = {"$and": [{"ingestion_date": date}, {"topic": ""}]}
 
         collected = {"ids": [], "embeddings": [], "metadatas": [], "documents": []}
-        offset = 0
-
-        while True:
-            batch = self.chroma_db.search_with_filter(
-                chroma_filter=chroma_filter,
-                include=include,
-                limit=self.PAGE_SIZE,
-                offset=offset,
-            )
-            ids = batch.get("ids") or []
-            if not ids:
-                # No rows left. Reaching this on the first pass simply means the
-                # bucket is empty; on a later pass it means the previous page was
-                # the last one, which a total that is an exact multiple of the
-                # page size would otherwise hide.
-                break
-
-            collected["ids"].extend(ids)
+        for batch in self.vector_db.iterate_all(where_filter=where_filter, include=include):
+            collected["ids"].extend(batch["ids"])
             for field in ("embeddings", "metadatas", "documents"):
                 if field in include:
                     collected[field].extend(batch[field])
             logger.info(f"fetched {len(collected['ids'])} docs so far...")
-
-            if len(ids) < self.PAGE_SIZE:
-                break
-            offset += self.PAGE_SIZE
 
         return collected
 
@@ -411,9 +392,9 @@ class TopicsEnricher:
         logger.info(f"trends named for {named} clusters, {failed} could not be labelled")
 
     def _write_metadata(self, ids: List[str], metadatas: List[Dict]) -> None:
-        """Update Chroma in pages, since the service caps rows per request."""
+        """Update the collection in pages, since the service caps rows per request."""
         for start in range(0, len(ids), self.PAGE_SIZE):
-            self.chroma_db.collection.update(
+            self.vector_db.update_documents(
                 ids=ids[start:start + self.PAGE_SIZE],
                 metadatas=metadatas[start:start + self.PAGE_SIZE],
             )

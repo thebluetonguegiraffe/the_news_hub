@@ -1,17 +1,10 @@
 project_root = "./"
 
-chroma_configuration = {
-    # "host": "localhost",
-    # "port": 8000,
-    "database": "the_news_hub",
-    # A new collection for the new embedding model. Vectors from two models are
-    # not comparable, so the documents embedded by mistral-embed could not have
-    # stayed alongside these ones: searching a mixture returns noise. They were
-    # not re-embedded either, which would have cost a few hours and bought back
-    # history nobody reads at four days old. The old collection is left in place
-    # under its own name, so nothing is destroyed and the data is still there if
-    # it is ever wanted.
-    "collection_name": "news_2026_voyage"
+vector_configuration = {
+    # Qdrant Cloud read-only after 2026-12-07 forced the move off Chroma Cloud.
+    # The collection is created fresh on first use rather than migrated: four
+    # days of history is not worth a backfill when the daily DAG fills it again.
+    "collection_name": "the_news_hub"
 }
 
 mongo_configuration = {

@@ -36,7 +36,8 @@ ingest_news_scrapper = DockerOperator(
     """,  # noqa
     environment={
         "PYTHONPATH": "/the_news_hub",
-        "CHROMA_DB_TOKEN": "{{ var.value.CHROMA_DB_TOKEN }}",
+        "QDRANT_HOST": "{{ var.value.QDRANT_HOST }}",
+        "QDRANT_TOKEN": "{{ var.value.QDRANT_TOKEN }}",
         "FINLIGHT_API_TOKEN": "{{ var.value.FINLIGHT_API_TOKEN }}",
         "VOYAGE_API_KEY": "{{ var.value.VOYAGE_API_KEY }}",
     },

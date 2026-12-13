@@ -26,7 +26,7 @@ logging.basicConfig(
 )
 logger = logging.getLogger("backfill_topics")
 logger.setLevel(logging.INFO)
-logging.getLogger("chromadb").setLevel(logging.WARNING)
+logging.getLogger("qdrant_client").setLevel(logging.WARNING)
 logging.getLogger("httpx").setLevel(logging.WARNING)
 
 # The ingestion DAGs stamp every document with one of these two daily buckets.

@@ -6,7 +6,7 @@ from typing import Dict, TypedDict, List
 import requests
 from src.ingestors.base_ingestor import BaseIngestor
 from src.core.finlight_api_client import FinlightAPIClient
-from src.models.chroma_models import ChromaDoc, Metadata
+from src.models.vector_models import VectorDoc, Metadata
 
 from langgraph.graph import StateGraph, START, END
 
@@ -79,9 +79,9 @@ class APIIngestor(BaseIngestor):
     def articles_db_insert_node(self, state: State) -> Dict:
         articles_md = state["articles_md"]
 
-        chroma_docs = {}
+        docs = {}
         for md in articles_md:
-            doc = ChromaDoc(
+            doc = VectorDoc(
                 document=md.get("title_en") + ". " + md.get("description_en"),
                 metadata=Metadata(
                     url=md.get("url"),
@@ -98,15 +98,15 @@ class APIIngestor(BaseIngestor):
                 ),
             )
             # avoid duplicate docs
-            chroma_docs[doc.id] = doc
+            docs[doc.id] = doc
 
         if not self.dry_run:
-            self.chroma_db.add_documents(list(chroma_docs.values()))
+            self.vector_db.add_documents(list(docs.values()))
         else:
             logger.info("Dry run enabled, skipping database insertion.")
 
         logger.info(
-            f"Total of {len(articles_md)} docs queried and stored in ChromaDB from {self.source}"
+            f"Total of {len(articles_md)} docs queried and stored in Qdrant from {self.source}"
         )
 
     def workflow(self):

@@ -2,7 +2,7 @@
 Drop the topic history that no longer has articles behind it.
 
 Two separate leftovers, both safe to remove only because nothing reads them any
-more, and both pruned from MongoDB alone: the Chroma collections are untouched.
+more, and both pruned from MongoDB alone: the vector collection is untouched.
 
 * Pre-taxonomy categories. Before the canonical taxonomy, the enricher invented
   a free-form topic per cluster, which left hundreds of documents in the topics

@@ -24,14 +24,14 @@ import logging
 import numpy as np
 from dotenv import load_dotenv
 
-from src.core.chroma_database import CustomEmbedder
+from src.core.vector_database import CustomEmbedder
 from src.core.topics_enricher import TopicsEnricher
 from src.taxonomy import NEWS_CATEGORIES
 
 
 logging.basicConfig(level=logging.INFO, format="%(message)s")
 logger = logging.getLogger("calibrate")
-logging.getLogger("chromadb").setLevel(logging.WARNING)
+logging.getLogger("qdrant_client").setLevel(logging.WARNING)
 logging.getLogger("httpx").setLevel(logging.WARNING)
 
 CANDIDATE_THRESHOLDS = (0.25, 0.30, 0.35, 0.40, 0.45, 0.50, 0.55)

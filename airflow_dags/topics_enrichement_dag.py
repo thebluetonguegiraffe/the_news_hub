@@ -6,7 +6,8 @@ DOCKER_IMAGE_NAME = "ghcr.io/thebluetonguegiraffe/the_news_hub:latest"
 
 ENVIRONMENT = {
     "PYTHONPATH": "/the_news_hub",
-    "CHROMA_DB_TOKEN": "{{ var.value.CHROMA_DB_TOKEN }}",
+    "QDRANT_HOST": "{{ var.value.QDRANT_HOST }}",
+    "QDRANT_TOKEN": "{{ var.value.QDRANT_TOKEN }}",
     # Enrichment embeds the category prototypes and names the clusters, so it
     # is the one DAG that needs both providers.
     "VOYAGE_API_KEY": "{{ var.value.VOYAGE_API_KEY }}",

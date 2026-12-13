@@ -14,7 +14,7 @@ logging.basicConfig(
 )
 logger = logging.getLogger("topics_enricher_script")
 logger.setLevel(logging.INFO)
-logging.getLogger("chromadb").setLevel(logging.WARNING)
+logging.getLogger("qdrant_client").setLevel(logging.WARNING)
 logging.getLogger("httpx").setLevel(logging.WARNING)
 
 

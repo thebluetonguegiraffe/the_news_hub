@@ -9,25 +9,25 @@ from langchain_core.prompts import ChatPromptTemplate
 from langchain_core.runnables import RunnablePassthrough
 from langchain_core.output_parsers import StrOutputParser
 
-from src.core.chroma_database import ChromaDatabase
+from src.core.vector_database import VectorDatabase
 
-from config import chroma_configuration
+from config import vector_configuration
 from src.constants import NUMERIC_TIME_PATTERNS, TIME_EXPRESSIONS
 from src.core.translator import GoogleTranslator, TranslationError
 from src.utils.llm import build_chat_model
 from src.utils.prompts import Prompts
 
 
-logger = logging.getLogger("chroma_rag")
+logger = logging.getLogger("vector_rag")
 logger.setLevel(logging.INFO)
 
 
-class ChromaRAG:
+class VectorRAG:
     TIME_WINDOW = (-4, 0)
 
     def __init__(self):
         self.llm = build_chat_model("ask_hub")
-        self.chroma_db = ChromaDatabase(collection_name=chroma_configuration["collection_name"])
+        self.vector_db = VectorDatabase(collection_name=vector_configuration["collection_name"])
         self.translator = GoogleTranslator()
 
     @classmethod
@@ -104,7 +104,7 @@ class ChromaRAG:
 
         chain = {
             "context": RunnableLambda(
-                lambda q: self.chroma_db.search(q, chroma_filter=time_window_filter)
+                lambda q: self.vector_db.search(q, where_filter=time_window_filter)
             ),
             "question": RunnablePassthrough(),
         } | RunnableLambda(self.run_llm_with_context)
@@ -158,7 +158,6 @@ class ChromaRAG:
 
 if __name__ == "__main__":
     load_dotenv()
-    rag = ChromaRAG()
-    # answer = rag_pipeline.invoke("What has happened today regarding the BBVA OPA?")
+    rag = VectorRAG()
     result = rag.run("Que ha passat avui amb Pfizer?")
     print(result["answer"])

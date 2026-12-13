@@ -4,7 +4,7 @@ from langgraph.graph import StateGraph, START, END
 
 from src.ingestors.base_ingestor import BaseIngestor
 from src.core.scrapper import SCRAPPER_MAPPER
-from src.models.chroma_models import ChromaDoc, Metadata
+from src.models.vector_models import VectorDoc, Metadata
 
 
 logger = logging.getLogger("scrapper_ingestor")
@@ -52,10 +52,10 @@ class ScrapperIngestor(BaseIngestor):
     def articles_db_insert_node(self, state: State) -> Dict:
         articles_md = state["articles_md"]
 
-        chroma_docs = {}
+        docs = {}
         for md in articles_md:
             try:
-                doc = ChromaDoc(
+                doc = VectorDoc(
                     document=md.get("title_en") + ". " + md.get("description_en"),
                     metadata=Metadata(
                         url=md.get("url"),
@@ -73,17 +73,17 @@ class ScrapperIngestor(BaseIngestor):
                     ),
                 )
                 # avoid duplicate docs
-                chroma_docs[doc.id] = doc
+                docs[doc.id] = doc
             except Exception as e:
-                logger.error(f"Error creating ChromaDoc for URL {md.get('url')}: {e}")
+                logger.error(f"Error creating VectorDoc for URL {md.get('url')}: {e}")
                 continue
 
         if not self.dry_run:
-            self.chroma_db.add_documents(list(chroma_docs.values()))
+            self.vector_db.add_documents(list(docs.values()))
         else:
             logger.info("Dry run enabled, skipping database insertion.")
 
-        logger.info(f"Total amount of {len(articles_md)} scrapped and stored in ChromaDB")
+        logger.info(f"Total amount of {len(articles_md)} scrapped and stored in Qdrant")
 
     def workflow(self):
         graph_builder = StateGraph(State)

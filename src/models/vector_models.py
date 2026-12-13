@@ -53,7 +53,7 @@ class Metadata(BaseModel):
         return data
 
 
-class ChromaDoc(BaseModel):
+class VectorDoc(BaseModel):
     id: str | None = None
     document: str
     metadata: Metadata

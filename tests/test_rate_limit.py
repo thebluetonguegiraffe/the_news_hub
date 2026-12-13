@@ -11,7 +11,7 @@ providers actually send.
 
 import pytest
 
-from src.core.chroma_database import batch_by_tokens, estimate_tokens
+from src.core.vector_database import batch_by_tokens, estimate_tokens
 from src.utils.rate_limit import (
     DailyQuotaExceeded,
     RateLimiter,
