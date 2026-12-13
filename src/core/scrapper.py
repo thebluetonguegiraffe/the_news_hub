@@ -162,7 +162,12 @@ class ElPaisScrapper(BaseScrapper):
 
     def parse_article(self, result) -> Dict:
         filtered_metadata = super().parse_article(result)
-        title = filtered_metadata[f"title_{self.LANGUAGE}"]
+        # Base returns {} when the page served no metadata, and the caller then
+        # skips the article for missing title/description. Guard here too, so a
+        # single page without a title cannot abort the whole ingestion.
+        title = filtered_metadata.get(f"title_{self.LANGUAGE}")
+        if not title:
+            return filtered_metadata
         tokens = title.split("|")
         if len(tokens) > 1:
             filtered_metadata[f"title_{self.LANGUAGE}"] = tokens[0].strip()
