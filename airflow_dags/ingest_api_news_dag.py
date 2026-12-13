@@ -34,8 +34,8 @@ ingest_news = DockerOperator(
     """,  # noqa
     environment={
         "PYTHONPATH": "/the_news_hub",
-        "QDRANT_HOST": "{{ var.value.QDRANT_HOST }}",
-        "QDRANT_TOKEN": "{{ var.value.QDRANT_TOKEN }}",
+        "QDRANT_URL": "{{ var.value.QDRANT_URL }}",
+        "QDRANT_API_KEY": "{{ var.value.QDRANT_API_KEY }}",
         "FINLIGHT_API_TOKEN": "{{ var.value.FINLIGHT_API_TOKEN }}",
         "VOYAGE_API_KEY": "{{ var.value.VOYAGE_API_KEY }}",
     },

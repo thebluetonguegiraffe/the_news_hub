@@ -218,8 +218,8 @@ class VectorDatabase:
     def __init__(self, collection_name: str):
         self.collection_name = collection_name
         self.client = QdrantClient(
-            url=os.getenv("QDRANT_HOST"),
-            api_key=os.getenv("QDRANT_TOKEN"),
+            url=os.getenv("QDRANT_URL"),
+            api_key=os.getenv("QDRANT_API_KEY"),
             timeout=60,
         )
         self.embedder = CustomEmbedder(input_type="document")

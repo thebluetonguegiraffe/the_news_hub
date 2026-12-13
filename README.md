@@ -5,7 +5,7 @@
 
 ---
 
-**[The News Hub](https://the-news-hub.thebluetonguegiraffe.online/)** is a comprehensive news aggregation and analysis platform driven by AI. It serves as a centralized system to **collect**, **process**, and **interactively explore** global news content efficiently. By combining advanced data engineering with natural language processing, it empowers users to stay informed through structured insights rather than just raw headlines.
+**[The News Hub](https://the-news-hub.thebluetonguegiraffe.dev/)** is a comprehensive news aggregation and analysis platform driven by AI. It serves as a centralized system to **collect**, **process**, and **interactively explore** global news content efficiently. By combining advanced data engineering with natural language processing, it empowers users to stay informed through structured insights rather than just raw headlines.
 
 Key Functionalities:
 
@@ -76,9 +76,9 @@ The second pillar of our backend is  **AskHub**, an intelligent query engine pow
 * **Top-K Retrieval:** The system extracts the **Top-K** most relevant article segments. This filtering step ensures that the generative model receives only the most pertinent data, significantly reducing "hallucinations" and noise.
 * **Contextual Synthesis:** These retrieved documents are passed to a **Gemini LLM** alongside the translated query. The model acts as a reasoning engine, synthesizing the diverse data points into a concise, factual summary that directly addresses the user's request.
 
-### System backbone - The **[News Hub API](https://the-news-hub-api.thebluetonguegiraffe.online/docs)**
+### System backbone - The **[News Hub API](https://the-news-hub-api.thebluetonguegiraffe.dev/docs)**
 
-The **[News Hub API](https://the-news-hub-api.thebluetonguegiraffe.online/docs)** serves as the system's operational backbone, acting as the intelligent gateway between our data storage layers and the user dashboard. Built with  **FastAPI**, it provides a high-performance interface for both structured data retrieval and advanced querying. The API is organized into two primary functional areas:
+The **[News Hub API](https://the-news-hub-api.thebluetonguegiraffe.dev/docs)** serves as the system's operational backbone, acting as the intelligent gateway between our data storage layers and the user dashboard. Built with  **FastAPI**, it provides a high-performance interface for both structured data retrieval and advanced querying. The API is organized into two primary functional areas:
 
 * **Database Access Endpoints:** Dedicated endpoints to retrieve structured articles and topics from **Qdrant** and **MongoDB**. These include  **advanced filtering options**, allowing users to narrow down results by source, topic, publication date etc.
 * **AskHub:** Beyond simple data retrieval, the API exposes the **AskHub** endpoint. This triggers the full **RAG** pipeline.
@@ -91,9 +91,9 @@ A complete diagram of the operating backbone can be ibserved followinf
   <img src="./img/system-diagram.png" width="700">
 </p>
 
-### Dashboard - The **[News Hub Dashboard](https://the-news-hub.thebluetonguegiraffe.online/)**
+### Dashboard - The **[News Hub Dashboard](https://the-news-hub.thebluetonguegiraffe.dev/)**
 
-The **[News Hub Dashboard](https://the-news-hub.thebluetonguegiraffe.online/)** is a responsive web application built with **Next.js** and **TailwindCSS** that serves as the visual interface for the AI-powered news ecosystem. Key features include:
+The **[News Hub Dashboard](https://the-news-hub.thebluetonguegiraffe.dev/)** is a responsive web application built with **Next.js** and **TailwindCSS** that serves as the visual interface for the AI-powered news ecosystem. Key features include:
 
 1. **Global News Feed**: Provides a real-time stream of articles from high-authority sources (BBC, NYT, The Guardian, etc.) with advanced filtering by source and topic.
 2. **Hot Topics Visualization** : Displays trending news clusters identified by the clustering engine, offering a macro view of the week's most significant global events.

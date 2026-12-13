@@ -110,7 +110,7 @@ Tunnel can be set up by adding this to the tunnel `config.json`
 tunnel: tunnel-id
 credentials-file: /etc/cloudflared/tunnel-id.json
 ingress:
-  - hostname: the-news-hub-api.thebluetonguegiraffe.online
+  - hostname: the-news-hub-api.thebluetonguegiraffe.dev
     service: http://localhost:7010
 ```
 
